@@ -24,7 +24,6 @@ class BaseOperatorLayer(nn.Module):
             num_heads=self.num_heads,
             d_head=self.d_head
         ) if self.num_heads is not None and self.d_head is not None else None
-        self.batch_norm = self._create_batch_norm()
         self.nonlinear_opts = self._create_nonlinear_opts()
         self.spectral_opts = self._create_spectral_opts()
         self.spatial_opts = self._create_spatial_opts()
@@ -46,11 +45,10 @@ class BaseOperatorLayer(nn.Module):
         return history_opts
 
     def forward(self, history):
-        normed_input = self.batch_norm(history[-1])
-        nonlinear_opts = self.nonlinear_opts(normed_input)
-        spe_conv_opts = self.spectral_opts(normed_input) if self.spectral_opts is not None else 0
-        spa_conv_opts = self.spatial_opts(normed_input) if self.spatial_opts is not None else 0
-        spa_attention_opts = self.spa_attention(normed_input) if self.spa_attention is not None else 0
+        nonlinear_opts = self.nonlinear_opts(history[-1])
+        spe_conv_opts = self.spectral_opts(history[-1]) if self.spectral_opts is not None else 0
+        spa_conv_opts = self.spatial_opts(history[-1]) if self.spatial_opts is not None else 0
+        spa_attention_opts = self.spa_attention(history[-1]) if self.spa_attention is not None else 0
         history_opts = self._nonlocal_residual(history)
         outputs = nonlinear_opts + spe_conv_opts + spa_conv_opts + spa_attention_opts
         outputs = self._interpolate(outputs) + history_opts
@@ -110,10 +108,7 @@ class OperatorLayer1d(BaseOperatorLayer):
         history_skip = []
         for history_channel in self.history_channels:
             if history_channel > 0:
-                history_skip.append(nn.Sequential(
-                    nn.BatchNorm1d(history_channel),
-                    nn.Conv1d(history_channel, self.out_channels, kernel_size=1)
-                ))
+                history_skip.append(nn.Conv1d(history_channel, self.out_channels, kernel_size=1))
         return nn.ModuleList(history_skip)
 
 
@@ -152,10 +147,7 @@ class OperatorLayer2d(BaseOperatorLayer):
         history_skip = []
         for history_channel in self.history_channels:
             if history_channel > 0:
-                history_skip.append(nn.Sequential(
-                    nn.BatchNorm2d(history_channel),
-                    nn.Conv2d(history_channel, self.out_channels, kernel_size=1)
-                ))
+                history_skip.append(nn.Conv2d(history_channel, self.out_channels, kernel_size=1))
         return nn.ModuleList(history_skip)
 
 class OperatorLayer3d(BaseOperatorLayer):
@@ -193,8 +185,5 @@ class OperatorLayer3d(BaseOperatorLayer):
         history_skip = []
         for history_channel in self.history_channels:
             if history_channel > 0:
-                history_skip.append(nn.Sequential(
-                    nn.BatchNorm3d(history_channel),
-                    nn.Conv3d(history_channel, self.out_channels, kernel_size=1)
-                ))
+                history_skip.append(nn.Conv3d(history_channel, self.out_channels, kernel_size=1))
         return nn.ModuleList(history_skip)
