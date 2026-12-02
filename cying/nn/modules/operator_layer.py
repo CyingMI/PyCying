@@ -6,7 +6,7 @@ from .spa_conv import SpaConv1d, SpaConv2d, SpaConv3d
 from .spe_conv import SpeConv1d, SpeConv2d, SpeConv3d
 
 class BaseOperatorLayer(nn.Module):
-    def __init__(self, size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size=None, spa_opt_size=None, num_heads=None, d_head=None, att_residual=False):
+    def __init__(self, size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size=None, spa_opt_size=None, num_heads=None, d_head=None):
         super().__init__()
         self.size = size
         self.in_channels = in_channels
@@ -17,7 +17,6 @@ class BaseOperatorLayer(nn.Module):
         self.spa_opt_size = spa_opt_size
         self.num_heads = num_heads
         self.d_head = d_head
-        self.att_residual = att_residual
         self.spa_attention = SpaAttention(
             in_channels=self.in_channels,
             out_channels=self.out_channels,
@@ -28,20 +27,14 @@ class BaseOperatorLayer(nn.Module):
         self.spectral_opts = self._create_spectral_opts()
         self.spatial_opts = self._create_spatial_opts()
         self.history_skip = self._create_history_skip()
-        self.att_residual_query = nn.Parameter(torch.zeros(out_channels), requires_grad=True) if self.att_residual else None
 
     def _nonlocal_residual(self, history):
         history_skips = []
-        att_res_score = []
-        idx = 0
         for skip, hist in zip(self.history_channels, history):
             if skip > 0:
-                history_skips.append(self.history_skip[idx](self._interpolate(hist)))
-                idx += 1
-                if self.att_residual:
-                    att_res_score.append(torch.einsum('b c, c -> b', history_skips[-1].mean(dim=tuple(range(2, history_skips[-1].dim()))), self.att_residual_query))
-        att_res_score = torch.stack(att_res_score, dim=-1).softmax(dim=-1) if self.att_residual else None
-        history_opts = sum([skip * att_res_score[..., i].view(-1, 1, *[1]*(skip.dim()-2)) for i, skip in enumerate(history_skips)]) if self.att_residual else sum(history_skips)
+                history_skips.append(self.history_skip[len(history_skips)](self._interpolate(hist)))
+        len_history_skips = len(history_skips)
+        history_opts = sum(history_skips) / len_history_skips if len_history_skips > 0 else 0
         return history_opts
 
     def forward(self, history):
@@ -74,8 +67,8 @@ class BaseOperatorLayer(nn.Module):
 
 
 class OperatorLayer1d(BaseOperatorLayer):
-    def __init__(self, size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size=None, spa_opt_size=None, num_heads=None, d_head=None, att_residual=False):
-        super().__init__(size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size, spa_opt_size, num_heads, d_head, att_residual)
+    def __init__(self, size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size=None, spa_opt_size=None, num_heads=None, d_head=None):
+        super().__init__(size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size, spa_opt_size, num_heads, d_head)
 
     def _interpolate(self, input):
         return input if input.shape[-1:] == self.size else F.interpolate(input, size=self.size, mode='linear')
@@ -113,8 +106,8 @@ class OperatorLayer1d(BaseOperatorLayer):
 
 
 class OperatorLayer2d(BaseOperatorLayer):
-    def __init__(self, size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size=None, spa_opt_size=None, num_heads=None, d_head=None, att_residual=False):
-        super().__init__(size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size, spa_opt_size, num_heads, d_head, att_residual)
+    def __init__(self, size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size=None, spa_opt_size=None, num_heads=None, d_head=None):
+        super().__init__(size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size, spa_opt_size, num_heads, d_head)
 
     def _interpolate(self, input):
         return input if input.shape[-2:] == self.size else F.interpolate(input, size=self.size, mode='bilinear')
@@ -151,8 +144,8 @@ class OperatorLayer2d(BaseOperatorLayer):
         return nn.ModuleList(history_skip)
 
 class OperatorLayer3d(BaseOperatorLayer):
-    def __init__(self, size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size=None, spa_opt_size=None, num_heads=None, d_head=None, att_residual=False):
-        super().__init__(size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size, spa_opt_size, num_heads, d_head, att_residual)
+    def __init__(self, size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size=None, spa_opt_size=None, num_heads=None, d_head=None):
+        super().__init__(size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size, spa_opt_size, num_heads, d_head)
 
     def _interpolate(self, input):
         return input if input.shape[-3:] == self.size else F.interpolate(input, size=self.size, mode='trilinear')
