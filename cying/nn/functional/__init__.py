@@ -1,7 +1,7 @@
-from .spectral_conv import *
-from .conv import *
+from .spe_conv import *
+from .spa_conv import *
 
 __all__ = [
-    'conv1d', 'conv2d', 'conv3d',
-    'spectral_conv1d', 'spectral_conv2d', 'spectral_conv3d'
+    'spa_conv1d', 'spa_conv2d', 'spa_conv3d',
+    'spe_conv1d', 'spe_conv2d', 'spe_conv3d'
 ]
