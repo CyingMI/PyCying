@@ -79,7 +79,7 @@ class OperatorLayer1d(BaseOperatorLayer):
     def _create_nonlinear_opts(self):
         return nn.Sequential(
             nn.Conv1d(self.in_channels, self.hidden_width, kernel_size=1),
-            nn.SiLU(),
+            nn.GELU(),
             nn.Conv1d(self.hidden_width, self.out_channels, kernel_size=1)
         )
     
@@ -118,7 +118,7 @@ class OperatorLayer2d(BaseOperatorLayer):
     def _create_nonlinear_opts(self):
         return nn.Sequential(
             nn.Conv2d(self.in_channels, self.hidden_width, kernel_size=1),
-            nn.SiLU(),
+            nn.GELU(),
             nn.Conv2d(self.hidden_width, self.out_channels, kernel_size=1)
         )
     
@@ -156,7 +156,7 @@ class OperatorLayer3d(BaseOperatorLayer):
     def _create_nonlinear_opts(self):
         return nn.Sequential(
             nn.Conv3d(self.in_channels, self.hidden_width, kernel_size=1),
-            nn.SiLU(),
+            nn.GELU(),
             nn.Conv3d(self.hidden_width, self.out_channels, kernel_size=1)
         )
 
