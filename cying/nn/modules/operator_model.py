@@ -18,8 +18,7 @@ class BaseOperatorModel(nn.Module):
     def forward(self, input):
         history = [input]
         for i, layer in enumerate(self.opt_layers):
-            history[-1] = self.batch_norm[i](history[-1])
-            history.append(layer(history))
+            history.append(self.batch_norm[i](layer(history)))
         return history[-1]
 
 
@@ -29,7 +28,7 @@ class OperatorModel1d(BaseOperatorModel):
 
     def _create_batch_norm(self):
         return nn.ModuleList([
-            nn.BatchNorm1d(param['in_channels']) for param in self.params
+            nn.BatchNorm1d(param['out_channels']) for param in self.params
         ])
     
     def _create_opt_layers(self):
@@ -44,7 +43,7 @@ class OperatorModel2d(BaseOperatorModel):
 
     def _create_batch_norm(self):
         return nn.ModuleList([
-            nn.BatchNorm2d(param['in_channels']) for param in self.params
+            nn.BatchNorm2d(param['out_channels']) for param in self.params
         ])
 
     def _create_opt_layers(self):
@@ -59,7 +58,7 @@ class OperatorModel3d(BaseOperatorModel):
 
     def _create_batch_norm(self):
         return nn.ModuleList([
-            nn.BatchNorm3d(param['in_channels']) for param in self.params
+            nn.BatchNorm3d(param['out_channels']) for param in self.params
         ])
     
     def _create_opt_layers(self):
