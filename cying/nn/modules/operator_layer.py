@@ -39,7 +39,7 @@ class BaseOperatorLayer(nn.Module):
             hidden_states.append(self.spectral_opts(history[-1]))
         if self.spatial_opts is not None:
             hidden_states.append(self.spatial_opts(history[-1]))
-        if self.spatial_opts is not None:
+        if self.num_heads is not None and self.d_head is not None:
             hidden_states.append(self.spa_attention(history[-1]))
         hidden_states = torch.stack(hidden_states, dim=0)
         outputs = self._merge_opts(hidden_states)
