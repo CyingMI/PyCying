@@ -26,35 +26,26 @@ class BaseOperatorLayer(nn.Module):
             num_heads=self.num_heads,
             d_head=self.d_head
         ) if self.num_heads is not None and self.d_head is not None else None
+        self.query_opt_merge = nn.Parameter(torch.zeros(out_channels), requires_grad=True)
         self.query_residual = nn.Parameter(torch.zeros(out_channels), requires_grad=True) if self.att_residual else None
         self.history_skip = self._create_history_skip() if self.att_residual else None
         self.nonlinear_opts = self._create_nonlinear_opts()
         self.spectral_opts = self._create_spectral_opts()
         self.spatial_opts = self._create_spatial_opts()
 
-    def _nonlocal_residual(self, history):
-        history_skips = []
-        history_scores = []
-        for skip, hist in zip(self.history_channels, history):
-            if skip > 0:
-                history_skips.append(self.history_skip[len(history_skips)](self._interpolate(hist)))
-                history_scores.append(torch.einsum('B d, d -> B', history_skips[-1].mean(dim=[-2,-1]), self.query_residual))
-        history_opts = torch.einsum(
-            'B C W H N, B N -> B C W H',
-            torch.stack(history_skips, dim=-1),
-            torch.stack(history_scores, dim=-1).softmax(dim=-1)
-        ) if len(history_skips) > 0 else 0
-        return history_opts
-
     def forward(self, history):
-        nonlinear_opts = self.nonlinear_opts(history[-1])
-        spe_conv_opts = self.spectral_opts(history[-1]) if self.spectral_opts is not None else 0
-        spa_conv_opts = self.spatial_opts(history[-1]) if self.spatial_opts is not None else 0
-        spa_attention_opts = self.spa_attention(history[-1]) if self.spa_attention is not None else 0
+        hidden_states = [self.nonlinear_opts(history[-1])]
+        if self.spectral_opts is not None:
+            hidden_states.append(self.spectral_opts(history[-1]))
+        if self.spatial_opts is not None:
+            hidden_states.append(self.spatial_opts(history[-1]))
+        if self.spatial_opts is not None:
+            hidden_states.append(self.spa_attention(history[-1]))
+        hidden_states = torch.stack(hidden_states, dim=0)
+        outputs = self._merge_opts(hidden_states)
         history_opts = self._nonlocal_residual(history) if self.att_residual else 0
-        outputs = nonlinear_opts + spe_conv_opts + spa_conv_opts + spa_attention_opts
         outputs = self._interpolate(outputs) + history_opts
-        outputs = outputs + history[-1] if self.residual else outputs
+        outputs = outputs + self._interpolate(history[-1]) if self.residual else outputs
         return outputs
 
     def _interpolate(self, input):
@@ -73,6 +64,12 @@ class BaseOperatorLayer(nn.Module):
         raise NotImplementedError
 
     def _create_history_skip(self):
+        raise NotImplementedError
+
+    def _merge_opts(self, hidden_states):
+        raise NotImplementedError
+
+    def _nonlocal_residual(self, history):
         raise NotImplementedError
 
 
@@ -114,6 +111,34 @@ class OperatorLayer1d(BaseOperatorLayer):
                 history_skip.append(nn.Conv1d(history_channel, self.out_channels, kernel_size=1, bias=False))
         return nn.ModuleList(history_skip)
 
+    def _merge_opts(self, hidden_states):
+        channel_states = hidden_states.mean(dim=[-1])
+        weights = torch.einsum(
+            'n B C, C -> n B',
+            channel_states,
+            self.query_opt_merge
+        )
+        output = torch.einsum(
+            'n B C d, n B -> B C d',
+            hidden_states,
+            weights.softmax(dim=0)
+        )
+        return output
+
+    def _nonlocal_residual(self, history):
+        history_skips = []
+        history_scores = []
+        for skip, hist in zip(self.history_channels, history):
+            if skip > 0:
+                history_skips.append(self.history_skip[len(history_skips)](self._interpolate(hist)))
+                history_scores.append(torch.einsum('B d, d -> B', history_skips[-1].mean(dim=[-1]), self.query_residual))
+        history_opts = torch.einsum(
+            'B C W H N, B N -> B C W H',
+            torch.stack(history_skips, dim=-1),
+            torch.stack(history_scores, dim=-1).softmax(dim=-1)
+        ) if len(history_skips) > 0 else 0
+        return history_opts
+
 
 class OperatorLayer2d(BaseOperatorLayer):
     def __init__(self, size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size=None, spa_opt_size=None, num_heads=None, d_head=None, residual=True, att_residual=False):
@@ -153,6 +178,34 @@ class OperatorLayer2d(BaseOperatorLayer):
                 history_skip.append(nn.Conv2d(history_channel, self.out_channels, kernel_size=1, bias=False))
         return nn.ModuleList(history_skip)
 
+    def _merge_opts(self, hidden_states):
+        channel_states = hidden_states.mean(dim=[-2,-1])
+        weights = torch.einsum(
+            'n B C, C -> n B',
+            channel_states,
+            self.query_opt_merge
+        )
+        output = torch.einsum(
+            'n B C W H, n B -> B C W H',
+            hidden_states,
+            weights.softmax(dim=0)
+        )
+        return output
+    
+    def _nonlocal_residual(self, history):
+        history_skips = []
+        history_scores = []
+        for skip, hist in zip(self.history_channels, history):
+            if skip > 0:
+                history_skips.append(self.history_skip[len(history_skips)](self._interpolate(hist)))
+                history_scores.append(torch.einsum('B d, d -> B', history_skips[-1].mean(dim=[-2,-1]), self.query_residual))
+        history_opts = torch.einsum(
+            'B C W H N, B N -> B C W H',
+            torch.stack(history_skips, dim=-1),
+            torch.stack(history_scores, dim=-1).softmax(dim=-1)
+        ) if len(history_skips) > 0 else 0
+        return history_opts
+
 class OperatorLayer3d(BaseOperatorLayer):
     def __init__(self, size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size=None, spa_opt_size=None, num_heads=None, d_head=None, residual=True, att_residual=False):
         super().__init__(size, in_channels, out_channels, history_channels, hidden_width, spe_opt_size, spa_opt_size, num_heads, d_head, residual, att_residual)
@@ -190,3 +243,31 @@ class OperatorLayer3d(BaseOperatorLayer):
             if history_channel > 0:
                 history_skip.append(nn.Conv3d(history_channel, self.out_channels, kernel_size=1, bias=False))
         return nn.ModuleList(history_skip)
+    
+    def _merge_opts(self, hidden_states):
+        channel_states = hidden_states.mean(dim=[-3,-2,-1])
+        weights = torch.einsum(
+            'n B C, C -> n B',
+            channel_states,
+            self.query_opt_merge
+        )
+        output = torch.einsum(
+            'n B C W H N, n B -> B C W H N',
+            hidden_states,
+            weights.softmax(dim=0)
+        )
+        return output
+    
+    def _nonlocal_residual(self, history):
+        history_skips = []
+        history_scores = []
+        for skip, hist in zip(self.history_channels, history):
+            if skip > 0:
+                history_skips.append(self.history_skip[len(history_skips)](self._interpolate(hist)))
+                history_scores.append(torch.einsum('B d, d -> B', history_skips[-1].mean(dim=[-3,-2,-1]), self.query_residual))
+        history_opts = torch.einsum(
+            'B C W H N, B N -> B C W H',
+            torch.stack(history_skips, dim=-1),
+            torch.stack(history_scores, dim=-1).softmax(dim=-1)
+        ) if len(history_skips) > 0 else 0
+        return history_opts
