@@ -1,5 +1,6 @@
+import torch
 import torch.nn as nn
-from .operator_layer import OperatorLayer1d, OperatorLayer2d, OperatorLayer3d
+from .operator_layer import OperatorLayer2d
 
 class BaseOperatorModel(nn.Module):
     def __init__(self, params):
@@ -16,25 +17,11 @@ class BaseOperatorModel(nn.Module):
         raise NotImplementedError
 
     def forward(self, input):
-        history = [input]
+        history = input[None,...]
         for i, layer in enumerate(self.opt_layers):
-            history.append(self.batch_norm[i](layer(history)))
+            output = self.batch_norm[i](layer(history))[None,...]
+            history = torch.cat([history, output], dim=0)
         return history[-1]
-
-
-class OperatorModel1d(BaseOperatorModel):
-    def __init__(self, params):
-        super().__init__(params)
-
-    def _create_batch_norm(self):
-        return nn.ModuleList([
-            nn.BatchNorm1d(param['out_channels']) for param in self.params
-        ])
-    
-    def _create_opt_layers(self):
-        return nn.ModuleList([
-            OperatorLayer1d(**param) for param in self.params
-        ])
 
 
 class OperatorModel2d(BaseOperatorModel):
@@ -49,19 +36,4 @@ class OperatorModel2d(BaseOperatorModel):
     def _create_opt_layers(self):
         return nn.ModuleList(
             [OperatorLayer2d(**param) for param in self.params]
-        )
-
-
-class OperatorModel3d(BaseOperatorModel):
-    def __init__(self, params):
-        super().__init__(params)
-
-    def _create_batch_norm(self):
-        return nn.ModuleList([
-            nn.BatchNorm3d(param['out_channels']) for param in self.params
-        ])
-    
-    def _create_opt_layers(self):
-        return nn.ModuleList(
-            [OperatorLayer3d(**param) for param in self.params]
         )
